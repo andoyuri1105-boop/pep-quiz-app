@@ -1,0 +1,20 @@
+const {chromium}=require('playwright'),assert=require('node:assert/strict');
+(async()=>{
+ const browser=await chromium.launch({executablePath:process.env.CHROMIUM_PATH||'/usr/bin/chromium',headless:true,args:['--no-sandbox']});
+ const context=await browser.newContext({viewport:{width:390,height:844},isMobile:true,hasTouch:true});
+ const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
+ await page.goto(process.env.APP_URL||'http://127.0.0.1:8765/index.html');const click=s=>page.locator(s).click();
+ const nav=async id=>{await click('[data-nav='+id+']');assert.equal(await page.locator('main>section:not(.hidden)').getAttribute('id'),id);assert.equal(await page.locator('nav [aria-current=page]').getAttribute('data-nav'),id);assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));};
+ for(const id of ['home','practice','questions','review','savedPage'])await nav(id);
+ await nav('questions');assert.equal(await page.locator('#questionList .q-card').count(),400);assert.equal(await page.locator('#questionList details').count(),0);
+ await page.locator('#questionSearch').fill('Q001');assert.equal(await page.locator('#questionList .q-card').count(),1);
+ await page.locator('#questionChapter').selectOption('2');assert.equal(await page.locator('#questionList .q-card').count(),0);await page.locator('#questionChapter').selectOption('1');assert.equal(await page.locator('#questionList .q-card').count(),1);
+ await click('#questionList .q-open');assert.equal(await page.locator('#quizId').innerText(),'Q001');assert.equal(await page.locator('#fmt').innerText(),'四択問題');
+ await click('#bookmarkToggle');await click('#quit');await nav('savedPage');assert.equal(await page.locator('#savedList .q-card').count(),1);await click('#savedList .q-open');
+ const key=await page.evaluate(()=>window.PEP_DATA.answers.find(a=>a.id==='Q001').correct);await click('.option:nth-child('+(key.charCodeAt(0)-64)+')');await click('#submit');assert.match(await page.locator('#feedback').innerText(),/正解です/);await click('#next');
+ await nav('questions');assert.equal(await page.locator('#questionList details').count(),1);await nav('savedPage');await page.locator('#savedList .q-actions button').last().click();assert.equal(await page.locator('#savedList .q-card').count(),0);
+ await nav('practice');await click('#start');await click('#quit');await nav('home');assert.ok(await page.locator('#resume').isVisible());await page.reload();await click('#resume');assert.equal(await page.locator('#quizId').innerText(),'Q001');
+ const rec=await page.evaluate(()=>JSON.parse(localStorage.getItem('pep400')));assert.equal(rec.answers.Q001.ok,true);assert.equal(rec.bookmarks.length,0);
+ await page.evaluate(()=>navigator.serviceWorker.ready);assert.ok(await page.evaluate(async()=> (await caches.keys()).includes('pep400-v10')));
+ assert.deepEqual(errors,[]);await browser.close();console.log('PASS independent tabs / 400 / search / filters / individual / bookmark / grading / resume / mobile width / SW');
+})().catch(e=>{console.error(e);process.exit(1)});
